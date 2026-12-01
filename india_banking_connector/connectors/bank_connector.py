@@ -94,25 +94,45 @@ class BankConnector(Document):
 		if not unique_id:
 			return
 
-		bank_request_log = frappe.db.exists(
+		bank_request_logs = frappe.get_all(
 			"Bank Request Log",
-			{
+			filters={
 				"unique_id": unique_id,
 				"action": "Initiate Payment",
 				"status_code": "200",
 			},
+			pluck="name",
+			order_by="creation desc",
 		)
 
-		# If no success payment found, return None
-		if not bank_request_log:
+		if not bank_request_logs:
 			return None
 
-		bank_request_log = frappe.get_doc("Bank Request Log", bank_request_log)
+		failure_states = {
+			"failed",
+			"failure",
+			"request failure",
+			"decryption failure",
+			"rejected",
+		}
 
-		# Get existing success payment response
-		return self.get_existing_payment_response(
-			bank_request_log, unique_id, method=method
-		)
+		for log_name in bank_request_logs:
+			bank_request_log = frappe.get_doc("Bank Request Log", log_name)
+			existing_response = self.get_existing_payment_response(
+				bank_request_log, unique_id, method=method
+			)
+			if not existing_response:
+				continue
+
+			payment_status = cstr(existing_response.get("payment_status")).strip().lower()
+			status = cstr(existing_response.get("status")).strip().lower()
+			if payment_status in failure_states or status in failure_states:
+				continue
+
+			# Return existing successful/accepted payment response
+			return existing_response
+
+		return None
 
 	def get_existing_payment_response(
 		self, bank_request_log, unique_id, method="make_payment"
