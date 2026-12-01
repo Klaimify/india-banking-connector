@@ -164,7 +164,7 @@ class AxisBankConnector(BankConnector):
 
 		return payment_mode
 
-	def get_bene_code(self, party: str | None, max_length: int = 500) -> str:
+	def get_bene_code(self, party: str | None, max_length: int = 12) -> str:
 		raw_party = cstr(party or "").strip()
 		if not raw_party:
 			return ""
