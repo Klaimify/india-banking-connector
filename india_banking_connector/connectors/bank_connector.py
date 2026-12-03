@@ -3,6 +3,7 @@ import json
 import os
 import re
 import tempfile
+from urllib.parse import parse_qs, urlparse
 from base64 import b64decode, b64encode, urlsafe_b64encode
 
 import frappe
@@ -280,9 +281,25 @@ class BankConnector(Document):
 
 		return kid
 
+	def _get_file_bytes(self, file_url):
+		file_doc = frappe.get_doc("File", {"file_url": file_url})
+		full_path = file_doc.get_full_path()
+		if full_path and os.path.exists(full_path):
+			with open(full_path, "rb") as f:
+				return f.read()
+
+		if "frappe_s3_attachment.controller.generate_file" in (file_url or ""):
+			key = parse_qs(urlparse(file_url).query).get("key", [None])[0]
+			if key:
+				from frappe_s3_attachment.controller import S3Operations
+
+				return S3Operations().read_file_from_s3(key)["Body"].read()
+
+		content = file_doc.get_content()
+		return content.encode("utf-8") if isinstance(content, str) else content
+
 	def get_file_content(self, file_url):
-		content = frappe.get_doc("File", {"file_url": file_url}).get_content()
-		return content.decode("utf-8") if isinstance(content, bytes) else content
+		return self._get_file_bytes(file_url).decode("utf-8")
 
 	def get_file_relative_path(self, file_url):
 		file_doc = frappe.get_doc("File", {"file_url": file_url})
@@ -290,10 +307,7 @@ class BankConnector(Document):
 		if full_path and os.path.exists(full_path):
 			return full_path
 
-		content = file_doc.get_content()
-		if isinstance(content, str):
-			content = content.encode("utf-8")
-
+		content = self._get_file_bytes(file_url)
 		suffix = os.path.splitext(file_doc.file_name or "")[1]
 		with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
 			tmp.write(content)
