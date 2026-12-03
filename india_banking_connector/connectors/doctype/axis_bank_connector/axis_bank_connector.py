@@ -7,9 +7,7 @@ import re
 import time
 
 import frappe
-import ssl
 import requests
-from requests.adapters import HTTPAdapter
 from frappe.utils import cstr, flt, getdate
 
 from india_banking_connector.connectors.bank_connector import BankConnector
@@ -50,28 +48,6 @@ class AxisBankConnector(BankConnector):
 	def headers(self):
 		return self.get_headers("OpenApi")
 
-	def _post(self, url, headers, data):
-		class _TLS12Adapter(HTTPAdapter):
-			def init_poolmanager(self, *args, **kwargs):
-				ctx = ssl.create_default_context()
-				ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-				ctx.maximum_version = ssl.TLSVersion.TLSv1_2
-				kwargs["ssl_context"] = ctx
-				return super().init_poolmanager(*args, **kwargs)
-
-		session = requests.Session()
-		session.mount("https://", _TLS12Adapter())
-		req_headers = dict(headers or {})
-		req_headers["Connection"] = "close"
-		return session.post(
-			url,
-			headers=req_headers,
-			data=data,
-			cert=self.get_cert(),
-			proxies=self.get_proxies(),
-			timeout=30,
-		)
-
 	def initiate_payment(self):
 		payment_details = self.doc
 		unique_id = "".join(re.findall(r"[0-9a-zA-Z]", payment_details.name))
@@ -85,10 +61,13 @@ class AxisBankConnector(BankConnector):
 		headers = self.headers
 		payload = self.get_encrypted_payload(method="make_payment")
 
-		response = self._post(
+		response = requests.post(
 			url,
 			headers=headers,
 			data=payload,
+			cert=self.get_cert(),
+			proxies=self.get_proxies(),
+			timeout=30,
 		)
 
 		log_id = create_api_log(
